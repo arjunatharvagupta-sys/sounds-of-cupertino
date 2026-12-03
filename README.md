@@ -61,7 +61,7 @@ scripts/                catalogue build, filtering, labelling and audit tools
 
 ### A note on the video
 
-The original background loop was a 125 MB, 1600×900 capture. It's re-encoded to **47 MB at 480×272** so the repo stays under GitHub's 100 MB per-file limit — the screensaver is a soft-focus background, so the lower resolution is invisible behind the dock. If you want the original, re-encode from your own capture rather than committing it.
+The source capture is **1920×1080** (a 284 MB master, 12:53). It's encoded to **about 76 MB at 1080p** — H.264, 30 fps, no audio — so the repo stays under GitHub's 100 MB per-file limit without giving up the thing that carries the look: the dot grid and the Macintosh lettering stay sharp. The master is kept locally and not committed.
 
 ## The catalogue pipeline
 
