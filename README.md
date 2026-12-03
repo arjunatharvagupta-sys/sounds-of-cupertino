@@ -2,7 +2,7 @@
 
 > Every song Apple ever played, as a radio you can't skip.
 
-A shuffle-only station built from Apple's entire musical history — the songs in the ads, the keynotes, the events, the promo films. 2,718 tracks, each one catalogued with its artist, cover art, duration and the moment it was used. Full tracks stream from YouTube behind a minimal dock, with the macOS *Macintosh* screensaver looping underneath.
+A shuffle-only web radio built from Apple's entire musical history — the songs in the ads, the keynotes, the events, the promo films. 2,718 tracks, each one catalogued with its artist, cover art, duration and the moment it was used. Full tracks stream from YouTube behind a minimal dock, with the macOS *Macintosh* screensaver looping underneath.
 
 No accounts. No API keys. No visible player chrome. Open it, press play, and let it run.
 
