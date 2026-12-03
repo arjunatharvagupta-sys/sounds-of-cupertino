@@ -1,0 +1,184 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Sounds of Cupertino">
+  <main class="shell">
+    <div id="bg" class="bg">
+      <div id="bg-mount" class="bg-mount" aria-hidden="true"></div>
+      <div class="bg-veil" aria-hidden="true"></div>
+    </div>
+
+    <div class="dock" role="toolbar" aria-label="Playback controls">
+      <button id="prev-btn" class="dock-btn" type="button" aria-label="Previous track" title="Previous (Shift+←)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 17.6 9.2 12l5.4-5.6" /></svg>
+      </button>
+      <button id="toggle-btn" class="dock-btn dock-play" type="button" aria-label="Play or pause" title="Play / pause (Space)">
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 5.9c0-1.2 1.3-1.9 2.3-1.3l9.2 6.1c1 .6 1 2 0 2.6l-9.2 6.1c-1 .6-2.3-.1-2.3-1.3V5.9Z" /></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.6" y="5.2" width="3.9" height="13.6" rx="1.9" /><rect x="13.5" y="5.2" width="3.9" height="13.6" rx="1.9" /></svg>
+      </button>
+      <button id="skip-btn" class="dock-btn" type="button" aria-label="Next track" title="Next (Shift+→)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 6.4 14.8 12l-5.4 5.6" /></svg>
+      </button>
+    </div>
+
+    <div class="now" id="now">
+      <div class="now-swap">
+        <span id="track-title" class="now-title">Tune in</span>
+        <span id="track-artist" class="now-artist">Press play</span>
+        <span id="track-used" class="now-used" aria-hidden="true">Apple ad · keynote · event archive</span>
+      </div>
+    </div>
+  </main>
+
+  <div id="intro" class="intro">
+    <h1 class="intro-title">Sounds of Cupertino</h1>
+    <p class="intro-sub">every song Apple ever played</p>
+  </div>
+
+  <div id="player-mount" class="player-mount" aria-hidden="true"></div>    <div id="toast" class="toast" role="status" aria-live="polite">
+      <span id="toast-text"></span>
+    </div>
+
+    <div id="about" class="about" role="dialog" aria-modal="false" aria-labelledby="about-title" aria-hidden="true">
+      <div class="about-card">
+        <button id="about-close" class="about-close" type="button" aria-label="Close about">✕</button>
+        <h2 id="about-title" class="about-title">Sounds of Cupertino</h2>
+        <p class="about-tag">Every song Apple ever played — ads, keynotes, and events — as a radio.</p>
+        <p class="about-stats">📻 <strong id="about-count">…</strong> songs · shuffled · full tracks</p>
+        <p class="about-credits">
+          Catalog from <a href="https://applemusic.info/" target="_blank" rel="noopener noreferrer">applemusic.info</a>
+          · audio streamed from YouTube
+        </p>
+        <p class="about-keys">
+          <kbd>Space</kbd> play/pause <span class="k-sep">·</span>
+          <kbd>⇧→</kbd><kbd>⇧←</kbd> next/prev <span class="k-sep">·</span>
+          <kbd>S</kbd> reshuffle <span class="k-sep">·</span>
+          <kbd>C</kbd> crossfade
+        </p>
+      </div>
+    </div>
+
+  <script>
+    import { RadioEngine, bindCommonUi, showToast, type UiElements, type Track } from '../scripts/radio';
+    import tracksJson from '../data/tracks.json';
+
+    // macOS "Macintosh" screensaver — self-hosted full loop (public/bg).
+    // Falls back to the YouTube copy if the file is ever removed.
+    const BG_SRC = '/bg/macintosh.mp4';
+    const BG_POSTER = '/bg/poster.jpg';
+    const BG_YT_ID = 'pnjxehheT_I';
+
+    const ui: UiElements = {
+      toggleBtn: document.getElementById('toggle-btn') as HTMLButtonElement | null,
+      skipBtn: document.getElementById('skip-btn') as HTMLButtonElement | null,
+      prevBtn: document.getElementById('prev-btn') as HTMLButtonElement | null,
+      shuffleBtn: null,
+      volume: null,
+      progress: null,
+      timeNow: null,
+      timeTotal: null,
+      title: document.getElementById('track-title'),
+      artist: document.getElementById('track-artist'),
+      used: document.getElementById('track-used'),
+      artwork: null,
+      status: null,
+      attribution: null,
+      playerMount: document.getElementById('player-mount'),
+      bgMount: document.getElementById('bg-mount'),
+      toast: document.getElementById('toast'),
+      toastText: document.getElementById('toast-text'),
+    };
+
+    const tracks: Track[] = tracksJson.tracks;
+    const engine = new RadioEngine(ui, tracks);
+    engine.mount();
+    if (BG_SRC) engine.mountLocalBackground(BG_SRC, BG_POSTER);
+    else engine.mountBackground(BG_YT_ID);
+
+    // Click the background → about card. Click-away, ✕ or Esc closes it.
+    const about = document.getElementById('about');
+    const aboutCount = document.getElementById('about-count');
+    if (aboutCount) aboutCount.textContent = tracks.length.toLocaleString('en-US');
+    const setAbout = (open: boolean) => {
+      if (!about) return;
+      about.classList.toggle('show', open);
+      about.setAttribute('aria-hidden', String(!open));
+    };
+    document.getElementById('bg')?.addEventListener('click', () => setAbout(true));
+    about?.addEventListener('click', (e) => {
+      if (e.target === about) setAbout(false); // only the backdrop, not the card
+    });
+    document.getElementById('about-close')?.addEventListener('click', () => setAbout(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && about?.classList.contains('show')) setAbout(false);
+    });
+
+    bindCommonUi(ui, {
+      toggle: () => engine.toggle(),
+      skip: () => engine.next(),
+      prev: () => engine.prev(),
+      shuffle: () => engine.reshuffle(),
+      volume: (v) => engine.setVolume(v),
+      crossfade: () => {
+        engine.setCrossfade(!engine.crossfadeOn);
+        showToast(ui, engine.crossfadeOn ? 'Crossfade on 🎚' : 'Crossfade off');
+      },
+    });
+
+    // Touch fallback: on hover-capable devices the readout crossfades to
+    // "where Apple used it" via CSS; on touch-only screens tapping toggles it.
+    const nowSwap = document.querySelector('.now-swap');
+    if (nowSwap && !window.matchMedia('(hover: hover)').matches) {
+      nowSwap.addEventListener('click', () => nowSwap.classList.toggle('show'));
+    }
+
+    // Catalog-pruning hook: after listening for a while, copy this into
+    // scripts/audit-result.json (as {"bad": [...]}), then run
+    //   node scripts/prune-videos.mjs
+    // to strip those videos from tracks.json permanently.
+    (window as any).getBadVideos = () => engine.badVideos;
+
+    // Intro splash: show the name on first entry, then fade it away.
+    const intro = document.getElementById('intro');
+    if (intro) {
+      let introGone = false;
+      const dropIntro = () => {
+        if (introGone) return;
+        introGone = true;
+        intro.classList.add('hide');
+        setTimeout(() => intro.remove(), 1200);
+      };
+      window.addEventListener('load', () => setTimeout(dropIntro, 1400));
+      setTimeout(dropIntro, 3200); // even if load never settles
+      intro.addEventListener('click', dropIntro); // skip on tap
+    }
+
+    // Screensaver mode: once music is playing, the dock and now-playing text
+    // fade out after ~3s without mouse movement (cursor hides too) and snap
+    // back the instant anything happens. Paused = always visible.
+    const IDLE_MS = 3000;
+    let idleTimer = 0;
+    let playing = false;
+    const wake = () => {
+      document.body.classList.remove('ui-idle');
+      clearTimeout(idleTimer);
+      if (playing) idleTimer = window.setTimeout(() => document.body.classList.add('ui-idle'), IDLE_MS);
+    };
+    engine.onPlayState = (p) => {
+      playing = p;
+      wake();
+    };
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((ev) =>
+      document.addEventListener(ev, wake, { passive: true }),
+    );
+    // Leaving the window entirely shouldn't wait for a move to hide again.
+    document.addEventListener('mouseleave', () => {
+      if (playing) {
+        clearTimeout(idleTimer);
+        idleTimer = window.setTimeout(() => document.body.classList.add('ui-idle'), IDLE_MS);
+      }
+    });
+    document.addEventListener('mouseenter', wake);
+  </script>
+</Base>

@@ -1,0 +1,630 @@
+/* 📻 Sounds of Cupertino — minimal dock + now-playing text */
+
+:root {
+  --bg: #0a0a0c;
+  --line: rgba(255, 255, 255, 0.09);
+  --text: #f4f4f6;
+  --muted: #b9b9c2;
+  --accent: #fa2d48;
+  --accent-2: #ff9d9d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------ background */
+
+/* the gradient is always there; only a total failure (bg-dead-all) fades it */
+.bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: 1;
+  background: radial-gradient(1100px 550px at 85% -10%, rgba(250, 45, 72, 0.16), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(120, 90, 255, 0.13), transparent 60%), var(--bg);
+  transition: opacity 2s ease;
+}
+
+body.bg-dead-all .bg {
+  opacity: 0;
+}
+
+/* the video layer stays dark until the player reports PLAYING — the poster
+   below provides the visible first frame, so nothing flashes or gaps */
+.bg-mount {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: inset(0); /* the oversized iframe can never leak scrollbars */
+  opacity: 0;
+}
+
+body.bg-live .bg-mount {
+  opacity: 1;
+  /* reveal = crossfade the video in over the poster (soft morph between
+     near-identical frames); covers below must be instant, not faded */
+  transition: opacity 1.2s ease;
+}
+
+/* classic cover-video trick, oversized AND zoomed: YouTube embeds paint
+   their chrome (title bar, watermark, "Watch on YouTube") flush against the
+   *iframe's* edges and none of the player params hide it reliably anymore
+   (modestbranding is ignored since 2023). Scaling the iframe to 140% pushes
+   that outer band physically off-viewport — nothing to see, ever, including
+   the first seconds of playback. */
+.bg-mount iframe {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(1.4);
+  width: max(100vw, 177.78vh);
+  height: max(100vh, 56.25vw);
+  pointer-events: none;
+}
+
+/* chrome-free first frame: the video's real poster (cropped to match the
+   zoomed iframe), visible the instant the page paints so there is no black
+   gap while YouTube buffers. The video layer sits above it and reveals over
+   it; whenever the video is covered the poster shows the identical frame. */
+.bg-poster {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  transform: scale(1.037); /* 1.4 ÷ 1.35 — identical crop to the zoomed iframe */
+  pointer-events: none;
+}
+
+/* self-hosted background variant: a plain looping <video> with the same
+   cover-fit crop as the poster (no 140% oversize needed — there is no YouTube
+   chrome to push off-viewport), so poster and video line up exactly — and the
+   poster's zoom-compensation hack must be switched off (radio.ts adds the
+   bg-local marker when the local background mounts). */
+body.bg-local .bg-poster {
+  transform: none;
+}
+
+.bg-mount video.bg-video {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max(100vw, 177.78vh);
+  height: max(100vh, 56.25vw);
+  object-fit: cover;
+  pointer-events: none;
+  background: #000;
+}
+
+.bg-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(5, 5, 8, 0.55) 0%, transparent 26%);
+}
+
+/* player errored before ever playing — drop just the iframe, keep the poster */
+.bg-dead {
+  display: none;
+}
+
+/* bg-under: the video layer is swapped for its static poster twin whenever
+   YouTube would paint an overlay on the video (initial center button, pause,
+   ended/replay). The poster is the same frame, so the swap is invisible and
+   the overlay renders underneath where nobody can see it. Must stay AFTER
+   the body.bg-live rule above: covers snap instantly, only reveals fade. */
+body.bg-under .bg-mount {
+  opacity: 0;
+  transition: none;
+}
+
+/* -------------------------------------------------------- shell */
+
+.shell {
+  position: relative;
+  z-index: 2;
+  min-height: 100vh;
+}
+
+/* ------------------------------------------------- transport dock */
+
+/* bare transport: no pill, no chrome — just white glyphs floating on the bg */
+.dock {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* sized to sit alongside the 20px now-playing hero title */
+.dock-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 17px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s, transform 0.12s;
+}
+
+.dock-btn:hover {
+  color: #fff;
+}
+
+.dock-btn:active {
+  transform: scale(0.92);
+}
+
+.dock-btn:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+/* soft Apple-style glyphs: stroked SVG, gentle grow on hover */
+.dock-btn svg {
+  width: 27px;
+  height: 27px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.12s ease;
+}
+
+.dock-btn:hover svg {
+  transform: scale(1.05);
+}
+
+.dock-play svg {
+  width: 29px;
+  height: 29px;
+}
+
+.dock-play .icon-play {
+  fill: currentColor;
+  stroke: none;
+  margin-left: 2px; /* optical centering of the filled triangle */
+}
+
+.dock-play .icon-pause {
+  fill: currentColor;
+  stroke: none;
+}
+
+.dock-play .icon-pause,
+body.is-playing .dock-play .icon-play {
+  display: none;
+}
+
+body.is-playing .dock-play .icon-pause {
+  display: inline;
+}
+
+/* ------------------------------------------------- intro splash */
+
+/* First-entry splash: the name over a clean backdrop, fades away on its own
+   (or on tap) once the page has settled. */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--bg);
+  opacity: 1;
+  transition: opacity 1s ease;
+}
+
+.intro.hide {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro-title {
+  margin: 0;
+  font-family: -apple-system, 'SF Pro Display', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: clamp(34px, 7vw, 64px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  animation: intro-rise 0.9s ease both;
+}
+
+.intro-sub {
+  margin: 0;
+  font-family: -apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  animation: intro-rise 0.9s 0.15s ease both;
+}
+
+@keyframes intro-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-title,
+  .intro-sub {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------- now playing */
+
+/* lock-screen-style readout: hero title, small letter-spaced artist label
+   underneath, floating directly on the video (no pill). Hovering (or tapping
+   on touch screens) crossfades it to where Apple used the song — an overlay,
+   so the title/artist layout itself never moves. */
+.now {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: min(46vw, 560px);
+  text-align: right;
+}
+
+.now-swap {
+  position: relative;
+  cursor: default;
+}
+
+/* the "where Apple used it" readout: absolutely positioned over the whole
+   title+artist block, vertically centered, hidden until hover/.show. Sized
+   like the hero title, white, and as wide as it needs — only a screen-edge
+   guard clamps it, so long labels stay fully readable. Lists up to three
+   documented uses, each with its date; a pink "+N more" hints at the rest. */
+.now-used {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: min(92vw, 900px);
+  opacity: 0;
+  pointer-events: none;
+  font-family: -apple-system, 'SF Pro Display', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.16;
+  color: #fff;
+  text-align: right;
+  transition: opacity 0.22s ease;
+}
+
+.used-row {
+  display: block;
+}
+
+.used-row + .used-row {
+  margin-top: 6px;
+}
+
+.used-when {
+  margin-left: 9px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgb(255 255 255 / 0.62);
+}
+
+.used-more {
+  margin-left: 9px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-2);
+}
+
+.now-title,
+.now-artist {
+  transition: opacity 0.22s ease;
+}
+
+@media (hover: hover) {
+  .now-swap:hover .now-title,
+  .now-swap:hover .now-artist {
+    opacity: 0;
+  }
+  .now-swap:hover .now-used {
+    opacity: 1;
+  }
+}
+
+/* touch: no hover — the readout is toggled with .show (tap handler in
+   index.astro, registered only on non-hover devices). */
+.now-swap.show .now-title,
+.now-swap.show .now-artist {
+  opacity: 0;
+}
+
+.now-swap.show .now-used {
+  opacity: 1;
+}
+
+.now-title {
+  font-family: -apple-system, 'SF Pro Display', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.16;
+  color: #fff;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; /* long titles wrap once, then ellipsize */
+  overflow: hidden;
+}
+
+.now-artist {
+  font-family: -apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ------------------------------------------------- about window */
+
+/* click-anywhere-on-the-background about card; click-away / ✕ / Esc closes */
+.about {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 5, 8, 0.35);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s ease, visibility 0.25s;
+}
+
+.about.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.about-card {
+  position: relative;
+  width: min(360px, 92vw);
+  padding: 22px 24px 18px;
+  background: rgba(16, 16, 20, 0.88);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  backdrop-filter: blur(22px) saturate(1.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  transform: translateY(10px) scale(0.98);
+  transition: transform 0.25s ease;
+}
+
+.about.show .about-card {
+  transform: none;
+}
+
+.about-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s;
+}
+
+.about-close:hover {
+  color: #fff;
+}
+
+.about-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.about-tag {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.about-stats {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+}
+
+.about-stats strong {
+  font-weight: 700;
+}
+
+.about-credits {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.about-credits a {
+  color: var(--text);
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+  text-underline-offset: 2px;
+}
+
+.about-credits a:hover {
+  text-decoration-color: var(--text);
+}
+
+.about-keys {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.about-keys kbd {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.about-keys .k-sep {
+  opacity: 0.5;
+}
+
+/* ------------------------------------------------- hidden player */
+
+.player-mount {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  left: -9999px;
+  top: -9999px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------- toast */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translate(-50%, 16px);
+  background: rgba(16, 16, 20, 0.92);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+  z-index: 50;
+  max-width: min(92vw, 480px);
+  text-align: center;
+}
+
+/* pointer affordance for the click-for-about background */
+#bg {
+  cursor: pointer;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ------------------------------------------------- ui idle fade */
+
+/* Screensaver mode: while music is playing (and the mouse is idle, or the
+   cursor has been parked outside the window), the dock and now-playing text
+   fade out and the cursor hides — nothing but the video and the song.
+   Any mouse move, click, key or window re-entry wakes the chrome back up. */
+.dock,
+.now {
+  transition: opacity 0.8s ease;
+}
+
+body.ui-idle .dock,
+body.ui-idle .now {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.ui-idle,
+body.ui-idle #bg {
+  cursor: none;
+}
+
+/* keep the toast and about card above the fade — they never idle away */
+body.ui-idle .toast {
+  opacity: 0;
+}
+
+/* ------------------------------------------------- responsive */
+
+@media (max-width: 680px) {
+  .now {
+    left: 16px;
+    right: 16px;
+    bottom: 58px;
+    max-width: none;
+  }
+  .dock {
+    left: 12px;
+    bottom: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg {
+    transition: none !important;
+  }
+}
